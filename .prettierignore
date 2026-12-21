@@ -1,0 +1,9 @@
+node_modules
+dist
+.next
+out
+coverage
+dataset/*
+!dataset/README.md
+evals/reports
+*.tsbuildinfo
