@@ -8,7 +8,7 @@ COPY packages/shared/package.json ./packages/shared/package.json
 COPY packages/database/package.json ./packages/database/package.json
 COPY packages/mcp-server/package.json ./packages/mcp-server/package.json
 
-RUN npm ci --workspace=@twiggy-genie/shared --workspace=@twiggy-genie/database --workspace=@twiggy-genie/mcp-server
+RUN npm ci --include=dev --include-workspace-root=true --workspace=@twiggy-genie/shared --workspace=@twiggy-genie/database --workspace=@twiggy-genie/mcp-server
 
 COPY packages/shared ./packages/shared
 COPY packages/database ./packages/database
@@ -16,7 +16,8 @@ COPY packages/mcp-server ./packages/mcp-server
 
 RUN npm run build --workspace=@twiggy-genie/shared \
   && npm run build --workspace=@twiggy-genie/database \
-  && npm run build --workspace=@twiggy-genie/mcp-server
+  && npm run build --workspace=@twiggy-genie/mcp-server \
+  && npm prune --omit=dev
 
 FROM node:20-alpine AS runner
 WORKDIR /app
