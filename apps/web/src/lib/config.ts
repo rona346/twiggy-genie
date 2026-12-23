@@ -46,7 +46,7 @@ export function resetRootEnvCacheForTests(): void {
 }
 
 export function getServerConfig() {
-  if (!process.env.OPENROUTER_API_KEY) {
+  if (!process.env.GROQ_API_KEY || !process.env.OPENROUTER_API_KEY) {
     loadRootEnvFallback();
   }
 
@@ -54,6 +54,8 @@ export function getServerConfig() {
     apiBaseUrl:
       process.env.API_BASE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000",
     mcpUrl: process.env.MCP_URL ?? process.env.NEXT_PUBLIC_MCP_URL ?? "http://localhost:4001/mcp",
+    groqApiKey: process.env.GROQ_API_KEY ?? "",
+    groqModel: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
     openRouterApiKey: process.env.OPENROUTER_API_KEY ?? "",
     openRouterModel: process.env.OPENROUTER_MODEL ?? "meta-llama/llama-3.3-70b-instruct:free",
     openRouterFallbackModel: process.env.OPENROUTER_FALLBACK_MODEL ?? "openai/gpt-4o-mini",

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildSystemPrompt,
+  callLlmWithProviderFallback,
   callOpenRouterWithFallback,
   ChatRequestSchema,
   GENIE_SYSTEM_PROMPT,
@@ -202,5 +203,59 @@ describe("OpenRouter Free-First / Paid-Fallback", () => {
     await callOpenRouterWithFallback({ ...baseArgs, maxTokens: 1024 });
     const customBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
     expect(customBody.max_tokens).toBe(1024);
+  });
+});
+
+describe("Groq Primary with OpenRouter Fallback", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const providerArgs = {
+    groqApiKey: "gsk-test",
+    groqModel: "llama-3.3-70b-versatile",
+    openRouterApiKey: "sk-or-test",
+    openRouterPrimaryModel: "meta-llama/llama-3.3-70b-instruct:free",
+    openRouterFallbackModel: "openai/gpt-4o-mini",
+    messages: [{ role: "user" as const, content: "hi" }],
+    tools: [],
+    maxTokens: 2048,
+  };
+
+  it("uses Groq primary when it succeeds without calling OpenRouter", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await callLlmWithProviderFallback(providerArgs);
+    expect(res.provider).toBe("groq");
+    expect(res.attempts).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to OpenRouter when Groq returns HTTP 429", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 429 })
+      .mockResolvedValueOnce({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await callLlmWithProviderFallback(providerArgs);
+    expect(res.provider).toBe("openrouter");
+    expect(res.attempts).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("terminates cleanly when both Groq and OpenRouter fail", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 429 })
+      .mockResolvedValueOnce({ ok: false, status: 402 })
+      .mockResolvedValueOnce({ ok: false, status: 402 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await callLlmWithProviderFallback(providerArgs);
+    expect(res.provider).toBe("openrouter");
+    expect(res.response.ok).toBe(false);
+    expect(res.attempts).toBe(3);
   });
 });

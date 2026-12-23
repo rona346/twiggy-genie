@@ -179,6 +179,102 @@ export async function callOpenRouterWithFallback(options: {
   throw lastError instanceof Error ? lastError : new Error("OpenRouter request failed");
 }
 
+export async function callLlmWithProviderFallback(options: {
+  groqApiKey: string;
+  groqModel: string;
+  openRouterApiKey: string;
+  openRouterPrimaryModel: string;
+  openRouterFallbackModel: string;
+  messages: OpenRouterMessage[];
+  tools: OpenRouterTool[];
+  maxTokens?: number;
+}): Promise<{
+  response: Response;
+  provider: "groq" | "openrouter";
+  modelUsed: string;
+  attempts: number;
+  errorMessage?: string;
+}> {
+  const maxTokens = options.maxTokens ?? 2048;
+  let groqAttempts = 0;
+
+  if (options.groqApiKey) {
+    groqAttempts = 1;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
+
+    try {
+      const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${options.groqApiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: options.groqModel,
+          messages: options.messages,
+          tools: options.tools,
+          tool_choice: "auto",
+          max_tokens: maxTokens,
+        }),
+      });
+
+      if (groqRes.ok) {
+        return {
+          response: groqRes,
+          provider: "groq",
+          modelUsed: options.groqModel,
+          attempts: 1,
+        };
+      }
+
+      const groqErr = await extractSafeOpenRouterError(groqRes);
+      console.error("[groq] request failed", {
+        status: groqRes.status,
+        model: options.groqModel,
+        message: groqErr || "(no body message)",
+      });
+
+      const canFallback =
+        Boolean(options.openRouterApiKey) &&
+        (RETRYABLE_OPENROUTER_STATUSES.has(groqRes.status) ||
+          (groqRes.status === 404 && isModelUnavailable404(groqErr)));
+      if (!canFallback) {
+        return {
+          response: groqRes,
+          provider: "groq",
+          modelUsed: options.groqModel,
+          attempts: 1,
+          ...(groqErr ? { errorMessage: groqErr } : {}),
+        };
+      }
+    } catch (err) {
+      const isTimeout = err instanceof Error && err.name === "AbortError";
+      if (!options.openRouterApiKey || !isTimeout) {
+        throw err;
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  const orResult = await callOpenRouterWithFallback({
+    apiKey: options.openRouterApiKey,
+    primaryModel: options.openRouterPrimaryModel,
+    fallbackModel: options.openRouterFallbackModel,
+    messages: options.messages,
+    tools: options.tools,
+    maxTokens,
+  });
+
+  return {
+    ...orResult,
+    provider: "openrouter",
+    attempts: groqAttempts + orResult.attempts,
+  };
+}
+
 export interface AgentUserProfile {
   diet: string;
   allergens: string[];
@@ -233,16 +329,18 @@ export async function runGenieAgent(options: {
   const {
     apiBaseUrl,
     mcpUrl,
+    groqApiKey,
+    groqModel,
     openRouterApiKey,
     openRouterModel,
     openRouterFallbackModel,
     openRouterMaxTokens,
   } = getServerConfig();
 
-  if (!openRouterApiKey) {
+  if (!groqApiKey && !openRouterApiKey) {
     options.emit({
       type: "error",
-      message: "OPENROUTER_API_KEY is not configured on the server.",
+      message: "Neither GROQ_API_KEY nor OPENROUTER_API_KEY is configured on the server.",
     });
     options.emit({ type: "done" });
     return;
@@ -280,21 +378,24 @@ export async function runGenieAgent(options: {
     ];
 
     for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
-      const { response, errorMessage } = await callOpenRouterWithFallback({
-        apiKey: openRouterApiKey,
-        primaryModel: openRouterModel,
-        fallbackModel: openRouterFallbackModel,
+      const { response, provider, errorMessage } = await callLlmWithProviderFallback({
+        groqApiKey,
+        groqModel,
+        openRouterApiKey,
+        openRouterPrimaryModel: openRouterModel,
+        openRouterFallbackModel,
         messages: conversation,
         tools,
         maxTokens: openRouterMaxTokens,
       });
 
       if (!response.ok) {
+        const label = provider === "groq" ? "Groq" : "OpenRouter";
         options.emit({
           type: "error",
           message: errorMessage
-            ? `OpenRouter returned status ${response.status}: ${errorMessage}`
-            : `OpenRouter returned status ${response.status}`,
+            ? `${label} returned status ${response.status}: ${errorMessage}`
+            : `${label} returned status ${response.status}`,
         });
         break;
       }
