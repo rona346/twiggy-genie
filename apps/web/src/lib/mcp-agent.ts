@@ -94,6 +94,7 @@ export async function callOpenRouterWithFallback(options: {
   fallbackModel: string;
   messages: OpenRouterMessage[];
   tools: OpenRouterTool[];
+  maxTokens?: number;
 }): Promise<{ response: Response; modelUsed: string; attempts: number; errorMessage?: string }> {
   const models =
     options.fallbackModel && options.fallbackModel !== options.primaryModel
@@ -126,6 +127,7 @@ export async function callOpenRouterWithFallback(options: {
           messages: options.messages,
           tools: options.tools,
           tool_choice: "auto",
+          max_tokens: options.maxTokens ?? 2048,
         }),
       });
 
@@ -234,6 +236,7 @@ export async function runGenieAgent(options: {
     openRouterApiKey,
     openRouterModel,
     openRouterFallbackModel,
+    openRouterMaxTokens,
   } = getServerConfig();
 
   if (!openRouterApiKey) {
@@ -283,6 +286,7 @@ export async function runGenieAgent(options: {
         fallbackModel: openRouterFallbackModel,
         messages: conversation,
         tools,
+        maxTokens: openRouterMaxTokens,
       });
 
       if (!response.ok) {

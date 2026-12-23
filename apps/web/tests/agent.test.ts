@@ -190,4 +190,17 @@ describe("OpenRouter Free-First / Paid-Fallback", () => {
     expect(res.response.status).toBe(404);
     expect(res.errorMessage).toBe("Not Found");
   });
+
+  it("sends max_tokens=2048 by default and supports custom override", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await callOpenRouterWithFallback(baseArgs);
+    const defaultBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(defaultBody.max_tokens).toBe(2048);
+
+    await callOpenRouterWithFallback({ ...baseArgs, maxTokens: 1024 });
+    const customBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(customBody.max_tokens).toBe(1024);
+  });
 });

@@ -57,5 +57,9 @@ export function getServerConfig() {
     openRouterApiKey: process.env.OPENROUTER_API_KEY ?? "",
     openRouterModel: process.env.OPENROUTER_MODEL ?? "meta-llama/llama-3.3-70b-instruct:free",
     openRouterFallbackModel: process.env.OPENROUTER_FALLBACK_MODEL ?? "openai/gpt-4o-mini",
+    openRouterMaxTokens: (() => {
+      const parsed = Number(process.env.OPENROUTER_MAX_TOKENS ?? 2048);
+      return Number.isInteger(parsed) && parsed > 0 ? parsed : 2048;
+    })(),
   };
 }
