@@ -68,6 +68,74 @@ interface OpenRouterMessage {
 
 const MAX_TOOL_TURNS = 8;
 const MODEL_TIMEOUT_MS = 30_000;
+const RETRYABLE_OPENROUTER_STATUSES = new Set([402, 429, 500, 502, 503, 504]);
+
+export async function callOpenRouterWithFallback(options: {
+  apiKey: string;
+  primaryModel: string;
+  fallbackModel: string;
+  messages: OpenRouterMessage[];
+  tools: OpenRouterTool[];
+}): Promise<{ response: Response; modelUsed: string; attempts: number }> {
+  const models =
+    options.fallbackModel && options.fallbackModel !== options.primaryModel
+      ? [options.primaryModel, options.fallbackModel]
+      : [options.primaryModel];
+
+  let lastResponse: Response | null = null;
+  let lastError: unknown = null;
+  let attempts = 0;
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]!;
+    attempts++;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
+
+    try {
+      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${options.apiKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "http://localhost:3000",
+          "X-Title": "Twiggy Genie",
+        },
+        body: JSON.stringify({
+          model,
+          messages: options.messages,
+          tools: options.tools,
+          tool_choice: "auto",
+        }),
+      });
+
+      if (response.ok) {
+        return { response, modelUsed: model, attempts };
+      }
+
+      lastResponse = response;
+      const shouldFallback =
+        i < models.length - 1 && RETRYABLE_OPENROUTER_STATUSES.has(response.status);
+      if (!shouldFallback) {
+        return { response, modelUsed: model, attempts };
+      }
+    } catch (err) {
+      lastError = err;
+      const isTimeout = err instanceof Error && err.name === "AbortError";
+      if (i >= models.length - 1 || !isTimeout) {
+        throw err;
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  if (lastResponse) {
+    return { response: lastResponse, modelUsed: models[models.length - 1]!, attempts };
+  }
+  throw lastError instanceof Error ? lastError : new Error("OpenRouter request failed");
+}
 
 export interface AgentUserProfile {
   diet: string;
@@ -120,7 +188,13 @@ export async function runGenieAgent(options: {
   messages: Array<{ role: "user" | "assistant"; content: string }>;
   emit: (event: ChatEvent) => void;
 }): Promise<void> {
-  const { apiBaseUrl, mcpUrl, openRouterApiKey, openRouterModel } = getServerConfig();
+  const {
+    apiBaseUrl,
+    mcpUrl,
+    openRouterApiKey,
+    openRouterModel,
+    openRouterFallbackModel,
+  } = getServerConfig();
 
   if (!openRouterApiKey) {
     options.emit({
@@ -163,30 +237,13 @@ export async function runGenieAgent(options: {
     ];
 
     for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
-
-      let response: Response;
-      try {
-        response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          signal: controller.signal,
-          headers: {
-            Authorization: `Bearer ${openRouterApiKey}`,
-            "Content-Type": "application/json",
-            "HTTP-Referer": "http://localhost:3000",
-            "X-Title": "Twiggy Genie",
-          },
-          body: JSON.stringify({
-            model: openRouterModel,
-            messages: conversation,
-            tools,
-            tool_choice: "auto",
-          }),
-        });
-      } finally {
-        clearTimeout(timeout);
-      }
+      const { response } = await callOpenRouterWithFallback({
+        apiKey: openRouterApiKey,
+        primaryModel: openRouterModel,
+        fallbackModel: openRouterFallbackModel,
+        messages: conversation,
+        tools,
+      });
 
       if (!response.ok) {
         options.emit({

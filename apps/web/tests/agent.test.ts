@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildSystemPrompt,
+  callOpenRouterWithFallback,
   ChatRequestSchema,
   GENIE_SYSTEM_PROMPT,
   mcpToolsToOpenRouterTools,
@@ -77,5 +78,79 @@ describe("Genie System Prompt Safety Invariants", () => {
   it("enforces exact dish matching and forbids silent substitution", () => {
     expect(GENIE_SYSTEM_PROMPT).toContain("EXACT DISH MATCHING");
     expect(GENIE_SYSTEM_PROMPT).toContain("never substitute");
+  });
+});
+
+describe("OpenRouter Free-First / Paid-Fallback", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const baseArgs = {
+    apiKey: "sk-test",
+    primaryModel: "meta-llama/llama-3.3-70b-instruct:free",
+    fallbackModel: "openai/gpt-4o-mini",
+    messages: [{ role: "user" as const, content: "hi" }],
+    tools: [],
+  };
+
+  it("uses primary model only when it succeeds", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await callOpenRouterWithFallback(baseArgs);
+    expect(res.attempts).toBe(1);
+    expect(res.modelUsed).toBe(baseArgs.primaryModel);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back once on HTTP 429 and HTTP 402", async () => {
+    for (const code of [429, 402]) {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, status: code })
+        .mockResolvedValueOnce({ ok: true, status: 200 });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const res = await callOpenRouterWithFallback(baseArgs);
+      expect(res.attempts).toBe(2);
+      expect(res.modelUsed).toBe(baseArgs.fallbackModel);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it("does not fall back on HTTP 401", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 401 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await callOpenRouterWithFallback(baseArgs);
+    expect(res.attempts).toBe(1);
+    expect(res.response.status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes only one attempt when primary and fallback models are identical", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 429 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await callOpenRouterWithFallback({
+      ...baseArgs,
+      fallbackModel: baseArgs.primaryModel,
+    });
+    expect(res.attempts).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("terminates after bounded attempts when both models fail", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 429 })
+      .mockResolvedValueOnce({ ok: false, status: 402 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await callOpenRouterWithFallback(baseArgs);
+    expect(res.attempts).toBe(2);
+    expect(res.response.ok).toBe(false);
+    expect(res.response.status).toBe(402);
   });
 });

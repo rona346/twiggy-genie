@@ -55,6 +55,7 @@ export function getServerConfig() {
       process.env.API_BASE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000",
     mcpUrl: process.env.MCP_URL ?? process.env.NEXT_PUBLIC_MCP_URL ?? "http://localhost:4001/mcp",
     openRouterApiKey: process.env.OPENROUTER_API_KEY ?? "",
-    openRouterModel: process.env.OPENROUTER_MODEL ?? "openai/gpt-4o-mini",
+    openRouterModel: process.env.OPENROUTER_MODEL ?? "meta-llama/llama-3.3-70b-instruct:free",
+    openRouterFallbackModel: process.env.OPENROUTER_FALLBACK_MODEL ?? "openai/gpt-4o-mini",
   };
 }
