@@ -1,8 +1,11 @@
+import dotenv from "dotenv";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { dishes, restaurants } from "./schema.js";
 import { loadAndValidateDataset } from "./validate-dataset.js";
+
+dotenv.config({ path: "../../.env" });
 
 const BATCH_SIZE = 500;
 

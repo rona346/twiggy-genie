@@ -1,12 +1,16 @@
+import "./env.js";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import cors from "cors";
-import dotenv from "dotenv";
 import express, { type Express } from "express";
-
-dotenv.config();
+import { errorHandler } from "./errors.js";
+import { createAuthRouter } from "./routes/auth.js";
+import { createCartRouter } from "./routes/cart.js";
+import { createOrdersRouter } from "./routes/orders.js";
+import { createRestaurantsRouter } from "./routes/restaurants.js";
 
 /**
  * Creates the Express application instance for the Twiggy Commerce API.
- * Routes and business logic will be registered in subsequent phases.
  */
 export function createApp(): Express {
   const app = express();
@@ -18,6 +22,13 @@ export function createApp(): Express {
   );
   app.use(express.json());
 
+  app.use("/api", createAuthRouter());
+  app.use("/api/restaurants", createRestaurantsRouter());
+  app.use("/api/cart", createCartRouter());
+  app.use("/api/orders", createOrdersRouter());
+
+  app.use(errorHandler);
+
   return app;
 }
 
@@ -28,4 +39,11 @@ export function startServer(): void {
   app.listen(port, () => {
     console.log(`Twiggy Commerce API listening on port ${port}`);
   });
+}
+
+const isDirectRun =
+  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  startServer();
 }
