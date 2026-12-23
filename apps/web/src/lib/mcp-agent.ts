@@ -70,19 +70,38 @@ const MAX_TOOL_TURNS = 8;
 const MODEL_TIMEOUT_MS = 30_000;
 const RETRYABLE_OPENROUTER_STATUSES = new Set([402, 429, 500, 502, 503, 504]);
 
+function isModelUnavailable404(message: string): boolean {
+  return /no endpoints found|model.*not found|does not exist|unavailable|not available/i.test(
+    message,
+  );
+}
+
+async function extractSafeOpenRouterError(response: Response): Promise<string> {
+  try {
+    const raw = await response.clone().text();
+    if (!raw) return "";
+    const parsed = JSON.parse(raw) as { error?: { message?: unknown } };
+    const msg = typeof parsed?.error?.message === "string" ? parsed.error.message : "";
+    return msg.slice(0, 240);
+  } catch {
+    return "";
+  }
+}
+
 export async function callOpenRouterWithFallback(options: {
   apiKey: string;
   primaryModel: string;
   fallbackModel: string;
   messages: OpenRouterMessage[];
   tools: OpenRouterTool[];
-}): Promise<{ response: Response; modelUsed: string; attempts: number }> {
+}): Promise<{ response: Response; modelUsed: string; attempts: number; errorMessage?: string }> {
   const models =
     options.fallbackModel && options.fallbackModel !== options.primaryModel
       ? [options.primaryModel, options.fallbackModel]
       : [options.primaryModel];
 
   let lastResponse: Response | null = null;
+  let lastErrorMessage = "";
   let lastError: unknown = null;
   let attempts = 0;
 
@@ -114,11 +133,27 @@ export async function callOpenRouterWithFallback(options: {
         return { response, modelUsed: model, attempts };
       }
 
+      const errorMessage = await extractSafeOpenRouterError(response);
       lastResponse = response;
-      const shouldFallback =
-        i < models.length - 1 && RETRYABLE_OPENROUTER_STATUSES.has(response.status);
+      lastErrorMessage = errorMessage;
+
+      console.error("[openrouter] request failed", {
+        status: response.status,
+        model,
+        message: errorMessage || "(no body message)",
+      });
+
+      const retryableStatus =
+        RETRYABLE_OPENROUTER_STATUSES.has(response.status) ||
+        (response.status === 404 && isModelUnavailable404(errorMessage));
+      const shouldFallback = i < models.length - 1 && retryableStatus;
       if (!shouldFallback) {
-        return { response, modelUsed: model, attempts };
+        return {
+          response,
+          modelUsed: model,
+          attempts,
+          ...(errorMessage ? { errorMessage } : {}),
+        };
       }
     } catch (err) {
       lastError = err;
@@ -132,7 +167,12 @@ export async function callOpenRouterWithFallback(options: {
   }
 
   if (lastResponse) {
-    return { response: lastResponse, modelUsed: models[models.length - 1]!, attempts };
+    return {
+      response: lastResponse,
+      modelUsed: models[models.length - 1]!,
+      attempts,
+      ...(lastErrorMessage ? { errorMessage: lastErrorMessage } : {}),
+    };
   }
   throw lastError instanceof Error ? lastError : new Error("OpenRouter request failed");
 }
@@ -237,7 +277,7 @@ export async function runGenieAgent(options: {
     ];
 
     for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
-      const { response } = await callOpenRouterWithFallback({
+      const { response, errorMessage } = await callOpenRouterWithFallback({
         apiKey: openRouterApiKey,
         primaryModel: openRouterModel,
         fallbackModel: openRouterFallbackModel,
@@ -248,7 +288,9 @@ export async function runGenieAgent(options: {
       if (!response.ok) {
         options.emit({
           type: "error",
-          message: `OpenRouter returned status ${response.status}`,
+          message: errorMessage
+            ? `OpenRouter returned status ${response.status}: ${errorMessage}`
+            : `OpenRouter returned status ${response.status}`,
         });
         break;
       }

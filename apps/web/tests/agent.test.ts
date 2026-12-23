@@ -153,4 +153,41 @@ describe("OpenRouter Free-First / Paid-Fallback", () => {
     expect(res.response.ok).toBe(false);
     expect(res.response.status).toBe(402);
   });
+
+  it("falls back once on model-unavailable 404 and preserves safe error message", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        clone: () => ({
+          text: async () =>
+            JSON.stringify({
+              error: { message: "No endpoints found for meta-llama/llama-3.3-70b-instruct:free" },
+            }),
+        }),
+      })
+      .mockResolvedValueOnce({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await callOpenRouterWithFallback(baseArgs);
+    expect(res.attempts).toBe(2);
+    expect(res.modelUsed).toBe(baseArgs.fallbackModel);
+  });
+
+  it("does not fall back on generic route 404", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      clone: () => ({
+        text: async () => JSON.stringify({ error: { message: "Not Found" } }),
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await callOpenRouterWithFallback(baseArgs);
+    expect(res.attempts).toBe(1);
+    expect(res.response.status).toBe(404);
+    expect(res.errorMessage).toBe("Not Found");
+  });
 });
