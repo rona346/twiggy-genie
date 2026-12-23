@@ -37,6 +37,10 @@ export function createMcpApp(apiBaseUrl: string = DEFAULT_API_BASE_URL): Express
   );
   app.use(express.json());
 
+  app.get("/health", (_req, res) => {
+    res.status(200).json({ status: "ok" });
+  });
+
   app.post(mcpPath, requireMcpAuth, async (req, res) => {
     const auth = req.mcpAuth!;
     const server = createMcpServer(auth, apiBaseUrl);
@@ -93,11 +97,12 @@ export function createMcpApp(apiBaseUrl: string = DEFAULT_API_BASE_URL): Express
 
 export function startMcpServer(): void {
   const app = createMcpApp();
-  const port = Number(process.env.MCP_PORT ?? 4001);
+  const port = Number(process.env.PORT ?? process.env.MCP_PORT ?? 4001);
+  const host = "0.0.0.0";
   const mcpPath = process.env.MCP_PATH ?? "/mcp";
 
-  app.listen(port, () => {
-    console.log(`Twiggy Genie MCP Server listening on port ${port}${mcpPath}`);
+  app.listen(port, host, () => {
+    console.log(`Twiggy Genie MCP Server listening on ${host}:${port}${mcpPath}`);
   });
 }
 

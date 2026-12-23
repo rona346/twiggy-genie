@@ -22,6 +22,10 @@ export function createApp(): Express {
   );
   app.use(express.json());
 
+  app.get("/health", (_req, res) => {
+    res.status(200).json({ status: "ok" });
+  });
+
   app.use("/api", createAuthRouter());
   app.use("/api/restaurants", createRestaurantsRouter());
   app.use("/api/cart", createCartRouter());
@@ -34,10 +38,11 @@ export function createApp(): Express {
 
 export function startServer(): void {
   const app = createApp();
-  const port = Number(process.env.API_PORT ?? 4000);
+  const port = Number(process.env.PORT ?? process.env.API_PORT ?? 4000);
+  const host = "0.0.0.0";
 
-  app.listen(port, () => {
-    console.log(`Twiggy Commerce API listening on port ${port}`);
+  app.listen(port, host, () => {
+    console.log(`Twiggy Commerce API listening on ${host}:${port}`);
   });
 }
 
