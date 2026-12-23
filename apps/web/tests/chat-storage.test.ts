@@ -71,4 +71,16 @@ describe("Chat History Persistence", () => {
     expect(restored).toHaveLength(2);
     expect(restored[1]?.tools?.[0]?.name).toBe("add_to_cart");
   });
+
+  it("clears only the current user's chat history without touching session token", () => {
+    window.localStorage.setItem("twiggy_genie_session_token", "tok_keep_me");
+    saveChatHistory("user@example.com", [{ role: "user", content: "Hello" }]);
+    saveChatHistory("other@example.com", [{ role: "user", content: "Other user chat" }]);
+
+    clearChatHistory("user@example.com");
+
+    expect(loadChatHistory("user@example.com")).toEqual([]);
+    expect(loadChatHistory("other@example.com")).toHaveLength(1);
+    expect(window.localStorage.getItem("twiggy_genie_session_token")).toBe("tok_keep_me");
+  });
 });
