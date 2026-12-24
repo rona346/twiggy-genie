@@ -10,6 +10,7 @@ import { requireAuth } from "../middleware/auth.js";
 const AddCartItemSchema = z.object({
   dish_id: DishIdSchema,
   quantity: z.number().int().positive().max(50).default(1),
+  max_price: z.number().int().positive().optional(),
 });
 
 const UpdateCartItemSchema = z.object({
@@ -109,6 +110,24 @@ export function createCartRouter(): Router {
           "ALLERGEN_CONFLICT",
           `Dish ${dish.name} contains allergen(s) restricted by your profile`,
           { dish_allergens: dish.allergens, user_allergens: auth.profile.allergens },
+        );
+      }
+
+      if (input.max_price !== undefined && dish.price > input.max_price) {
+        throw new ApiError(
+          400,
+          "REQUEST_BUDGET_EXCEEDED",
+          `Dish ${dish.name} (₹${dish.price}) exceeds your requested budget of ₹${input.max_price}`,
+          { dish_price: dish.price, request_budget: input.max_price },
+        );
+      }
+
+      if (auth.profile.budget !== null && dish.price > auth.profile.budget) {
+        throw new ApiError(
+          400,
+          "PROFILE_BUDGET_EXCEEDED",
+          `Dish ${dish.name} (₹${dish.price}) exceeds your saved profile budget of ₹${auth.profile.budget}`,
+          { dish_price: dish.price, profile_budget: auth.profile.budget },
         );
       }
 

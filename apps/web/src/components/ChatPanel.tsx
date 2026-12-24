@@ -1,6 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ChatMarkdown } from "@/components/ChatMarkdown";
+import {
+  dedupeDishes,
+  dedupeRestaurants,
+  DishCards,
+  extractMaxBudget,
+  parseDishCards,
+  parseRestaurantCards,
+  RestaurantCards,
+} from "@/components/ToolResultCards";
 import {
   clearChatHistory,
   loadChatHistory,
@@ -15,9 +25,15 @@ interface ChatPanelProps {
   token: string;
   userKey: string;
   onCartMutated: () => Promise<void>;
+  onRequestBudgetChange?: (budget: number | null) => void;
 }
 
-export function ChatPanel({ token, userKey, onCartMutated }: ChatPanelProps) {
+export function ChatPanel({
+  token,
+  userKey,
+  onCartMutated,
+  onRequestBudgetChange,
+}: ChatPanelProps) {
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const loadedKeyRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -66,6 +82,7 @@ export function ChatPanel({ token, userKey, onCartMutated }: ChatPanelProps) {
     abortRef.current = controller;
 
     const nextHistory = [...messages, { role: "user" as const, content: text }];
+    onRequestBudgetChange?.(extractMaxBudget(text));
     commitMessages([...nextHistory, { role: "assistant", content: "", tools: [] }]);
     setInput("");
     setStreaming(true);
@@ -137,6 +154,12 @@ export function ChatPanel({ token, userKey, onCartMutated }: ChatPanelProps) {
                         ...t,
                         status: event.isError ? ("error" as const) : ("done" as const),
                         summary: event.result.slice(0, 180),
+                        ...(!event.isError && event.name === "search_restaurants"
+                          ? { restaurants: parseRestaurantCards(event.result) }
+                          : {}),
+                        ...(!event.isError && event.name === "get_menu"
+                          ? { dishes: parseDishCards(event.result) }
+                          : {}),
                       }
                     : t,
                 );
@@ -185,7 +208,7 @@ export function ChatPanel({ token, userKey, onCartMutated }: ChatPanelProps) {
   };
 
   return (
-    <section className="flex h-[calc(100vh-140px)] flex-col rounded-2xl border border-neutral-200 bg-white">
+    <section className="flex h-[calc(100dvh-160px)] min-h-[480px] flex-col rounded-2xl border border-neutral-200 bg-white shadow-sm lg:h-[calc(100vh-120px)]">
       <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
         <div>
           <h2 className="text-base font-semibold text-neutral-900">Twiggy Genie Assistant</h2>
@@ -258,27 +281,65 @@ export function ChatPanel({ token, userKey, onCartMutated }: ChatPanelProps) {
                 {m.tools.map((t, ti) => (
                   <span
                     key={ti}
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
                       t.status === "running"
-                        ? "bg-blue-50 text-blue-700"
+                        ? "border-blue-200 bg-blue-50 text-blue-700"
                         : t.status === "error"
-                          ? "bg-red-50 text-red-700"
-                          : "bg-emerald-50 text-emerald-700"
+                          ? "border-rose-200 bg-rose-50 text-rose-700"
+                          : "border-emerald-200 bg-emerald-50 text-emerald-700"
                     }`}
                   >
-                    {t.name}: {t.status}
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        t.status === "running"
+                          ? "animate-pulse bg-blue-500"
+                          : t.status === "error"
+                            ? "bg-rose-500"
+                            : "bg-emerald-500"
+                      }`}
+                    />
+                    <span className="font-mono">{t.name}</span>
+                    <span className="opacity-75">· {t.status}</span>
                   </span>
                 ))}
               </div>
             )}
+            {m.role === "assistant" &&
+              (() => {
+                const uniqueRestaurants = dedupeRestaurants(
+                  (m.tools ?? []).flatMap((t) => t.restaurants ?? []),
+                );
+                const uniqueDishes = dedupeDishes(
+                  (m.tools ?? []).flatMap((t) => t.dishes ?? []),
+                );
+                const prevUser = i > 0 ? messages[i - 1] : undefined;
+                const maxBudget =
+                  prevUser?.role === "user" ? extractMaxBudget(prevUser.content) : null;
+                return (
+                  <>
+                    {uniqueRestaurants.length > 0 && <RestaurantCards items={uniqueRestaurants} />}
+                    {uniqueDishes.length > 0 && (
+                      <DishCards items={uniqueDishes} maxBudget={maxBudget} />
+                    )}
+                  </>
+                );
+              })()}
             <div
-              className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm ${
+              className={`max-w-[90%] rounded-2xl px-4 py-3 shadow-sm ${
                 m.role === "user"
-                  ? "bg-orange-600 text-white"
-                  : "bg-neutral-100 text-neutral-900"
+                  ? "whitespace-pre-wrap bg-orange-600 text-sm text-white"
+                  : "border border-neutral-200/80 bg-neutral-50 text-neutral-900"
               }`}
             >
-              {m.content || (streaming && i === messages.length - 1 ? "Thinking..." : "")}
+              {m.role === "assistant" ? (
+                m.content ? (
+                  <ChatMarkdown content={m.content} />
+                ) : streaming && i === messages.length - 1 ? (
+                  <span className="text-sm text-neutral-500">Thinking...</span>
+                ) : null
+              ) : (
+                m.content
+              )}
             </div>
           </div>
         ))}

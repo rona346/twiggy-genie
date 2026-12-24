@@ -26,6 +26,7 @@ export const GetMenuInputSchema = z.object(GetMenuInputShape).strict();
 export const AddToCartInputShape = {
   dish_id: DishIdSchema,
   quantity: z.number().int().positive().max(50).default(1),
+  max_price: z.number().int().positive().optional(),
 };
 export const AddToCartInputSchema = z.object(AddToCartInputShape).strict();
 

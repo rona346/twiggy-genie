@@ -1,7 +1,11 @@
+import type { DishCardData, RestaurantCardData } from "@/components/ToolResultCards";
+
 export interface StoredToolActivity {
   name: string;
   status: "running" | "done" | "error";
   summary?: string;
+  restaurants?: RestaurantCardData[];
+  dishes?: DishCardData[];
 }
 
 export interface StoredChatMessage {

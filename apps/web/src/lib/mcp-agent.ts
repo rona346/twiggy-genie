@@ -28,6 +28,7 @@ export const GENIE_SYSTEM_PROMPT = [
   "- Never bypass diet (veg, jain, eggetarian, nonveg) or allergen restrictions. If a request conflicts, refuse politely and suggest safe alternatives.",
   "- Always ask clarifying questions when restaurant, dish, quantity, or preferences are ambiguous.",
   "- EXACT DISH MATCHING: When calling add_to_cart, ALWAYS select the exact dish name requested by the user (never substitute a combo, variant, or higher-rated similar dish like 'Masala Dosa (Combo)' when the user asked for 'Mysore Masala Dosa'). If the exact requested dish is unavailable, clearly tell the user and ask before adding a substitute.",
+  "- AUTHORITATIVE TOOL DATA: Always quote the exact dish name, restaurant name, dish ID, and exact price returned by get_menu. NEVER describe a dish as 'nut-free', 'without nuts', 'dairy-free', or 'allergen-free' if its tool `allergens` list contains that allergen (for example, `tree_nut` or `peanut`).",
   "- Always call preview_order and show restaurant, dishes, quantities, prices, delivery address, and total BEFORE asking the user to explicitly confirm.",
   "- NEVER call place_order without explicit user confirmation in the conversation. For orders above ₹2,000, inform the user that a separate high-value reconfirmation in the Cart/Preview panel is required.",
   "- Never attempt to pass or spoof a user_id.",
@@ -69,6 +70,34 @@ interface OpenRouterMessage {
 const MAX_TOOL_TURNS = 8;
 const MODEL_TIMEOUT_MS = 30_000;
 const RETRYABLE_OPENROUTER_STATUSES = new Set([402, 429, 500, 502, 503, 504]);
+
+export function extractRequestMaxBudget(text: string): number | null {
+  const match = /\b(?:under|below|maximum|max|within|less than)\s*₹?\s*([\d,]+)/i.exec(text);
+  if (!match?.[1]) return null;
+  const value = Number(match[1].replace(/,/g, ""));
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : null;
+}
+
+export function applyRequestBudgetToToolArgs(
+  toolName: string,
+  args: Record<string, unknown>,
+  requestBudget: number | null,
+): Record<string, unknown> {
+  if (requestBudget === null) return args;
+  if (
+    toolName !== "search_restaurants" &&
+    toolName !== "get_menu" &&
+    toolName !== "add_to_cart"
+  ) {
+    return args;
+  }
+
+  const existing = typeof args.max_price === "number" && args.max_price > 0 ? args.max_price : null;
+  return {
+    ...args,
+    max_price: existing !== null ? Math.min(existing, requestBudget) : requestBudget,
+  };
+}
 
 function isModelUnavailable404(message: string): boolean {
   return /no endpoints found|model.*not found|does not exist|unavailable|not available/i.test(
@@ -347,6 +376,10 @@ export async function runGenieAgent(options: {
   }
 
   const userProfile = await fetchAuthenticatedProfile(apiBaseUrl, options.bearerToken);
+  const latestUserMessage = [...options.messages].reverse().find((m) => m.role === "user");
+  const requestMaxBudget = latestUserMessage
+    ? extractRequestMaxBudget(latestUserMessage.content)
+    : null;
 
   const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
     requestInit: {
@@ -452,12 +485,18 @@ export async function runGenieAgent(options: {
           continue;
         }
 
-        options.emit({ type: "tool_start", name: tc.function.name, args: parsedArgs });
+        const effectiveArgs = applyRequestBudgetToToolArgs(
+          tc.function.name,
+          parsedArgs,
+          requestMaxBudget,
+        );
+
+        options.emit({ type: "tool_start", name: tc.function.name, args: effectiveArgs });
 
         try {
           const toolResponse = await client.callTool({
             name: tc.function.name,
-            arguments: parsedArgs,
+            arguments: effectiveArgs,
           });
 
           const textParts = Array.isArray(toolResponse.content)

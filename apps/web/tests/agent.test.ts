@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  applyRequestBudgetToToolArgs,
   buildSystemPrompt,
   callLlmWithProviderFallback,
   callOpenRouterWithFallback,
   ChatRequestSchema,
+  extractRequestMaxBudget,
   GENIE_SYSTEM_PROMPT,
   mcpToolsToOpenRouterTools,
 } from "../src/lib/mcp-agent";
@@ -257,5 +259,32 @@ describe("Groq Primary with OpenRouter Fallback", () => {
     expect(res.provider).toBe("openrouter");
     expect(res.response.ok).toBe(false);
     expect(res.attempts).toBe(3);
+  });
+});
+
+describe("Per-Request Budget Propagation", () => {
+  it("extracts explicit request budgets and clears on unrelated messages", () => {
+    expect(extractRequestMaxBudget("Find vegetarian food under ₹300")).toBe(300);
+    expect(extractRequestMaxBudget("Show options below 500")).toBe(500);
+    expect(extractRequestMaxBudget("maximum ₹400 please")).toBe(400);
+    expect(extractRequestMaxBudget("Show me the menu for R001")).toBeNull();
+  });
+
+  it("propagates max_price to search_restaurants, get_menu, and add_to_cart without weakening stricter limits", () => {
+    expect(
+      applyRequestBudgetToToolArgs("search_restaurants", { city: "Bengaluru" }, 300),
+    ).toEqual({ city: "Bengaluru", max_price: 300 });
+
+    expect(
+      applyRequestBudgetToToolArgs("get_menu", { restaurant_id: "R001", max_price: 200 }, 300),
+    ).toEqual({ restaurant_id: "R001", max_price: 200 });
+
+    expect(
+      applyRequestBudgetToToolArgs("add_to_cart", { dish_id: "D0001", quantity: 1 }, 300),
+    ).toEqual({ dish_id: "D0001", quantity: 1, max_price: 300 });
+
+    expect(
+      applyRequestBudgetToToolArgs("view_cart", {}, 300),
+    ).toEqual({});
   });
 });

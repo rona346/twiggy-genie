@@ -65,10 +65,15 @@ describe("MCP Tool Input Schemas (all 8 tools)", () => {
     expect(() => GetMenuInputSchema.parse({ restaurant_id: "bad-id" })).toThrow();
   });
 
-  it("validates add_to_cart with D#### format and positive quantity", () => {
+  it("validates add_to_cart with D#### format, optional max_price, and rejects unknown fields", () => {
     expect(AddToCartInputSchema.parse({ dish_id: "D0001", quantity: 2 })).toEqual({
       dish_id: "D0001",
       quantity: 2,
+    });
+    expect(AddToCartInputSchema.parse({ dish_id: "D0001", quantity: 1, max_price: 300 })).toEqual({
+      dish_id: "D0001",
+      quantity: 1,
+      max_price: 300,
     });
     expect(() => AddToCartInputSchema.parse({ dish_id: "D0001", quantity: 0 })).toThrow();
     expect(() =>

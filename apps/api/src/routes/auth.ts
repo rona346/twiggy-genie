@@ -9,7 +9,7 @@ import {
 import { eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
-import { getDb } from "../db.js";
+import { getDb, withTransientDbRetry } from "../db.js";
 import { ApiError } from "../errors.js";
 import { requireAuth } from "../middleware/auth.js";
 import { generateOpaqueToken, hashPassword, hashToken, verifyPassword } from "../security.js";
@@ -157,15 +157,17 @@ export function createAuthRouter(): Router {
       const db = getDb();
       const emailNormalized = input.email.trim().toLowerCase();
 
-      const rows = await db
-        .select({
-          id: users.id,
-          email: users.email,
-          password_hash: users.password_hash,
-        })
-        .from(users)
-        .where(eq(users.email, emailNormalized))
-        .limit(1);
+      const rows = await withTransientDbRetry(() =>
+        db
+          .select({
+            id: users.id,
+            email: users.email,
+            password_hash: users.password_hash,
+          })
+          .from(users)
+          .where(eq(users.email, emailNormalized))
+          .limit(1),
+      );
 
       const user = rows[0];
       if (!user || !user.password_hash || !verifyPassword(input.password, user.password_hash)) {

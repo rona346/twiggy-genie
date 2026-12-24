@@ -251,7 +251,7 @@ export default function ProfilePage() {
               Assistant
             </Link>
             <Link
-              href="/?orders=1"
+              href="/orders"
               className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
             >
               My Orders
@@ -284,6 +284,16 @@ export default function ProfilePage() {
         </div>
 
         <form onSubmit={handleSave} className="space-y-5">
+          {/* Read-only Account Email row */}
+          <section className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 bg-white px-5 py-3.5 shadow-sm">
+            <span className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+              Account Email
+            </span>
+            <span className="text-sm font-medium text-neutral-900">
+              {email ?? "Authenticated account"}
+            </span>
+          </section>
+
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {/* Food Preferences (Diet) */}
             <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">

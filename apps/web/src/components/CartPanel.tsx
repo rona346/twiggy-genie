@@ -10,11 +10,18 @@ import {
 interface CartPanelProps {
   token: string;
   cart: CartResponse | null;
+  activeRequestBudget?: number | null;
   onRefresh: () => Promise<void>;
   onOrderPlaced: () => Promise<void>;
 }
 
-export function CartPanel({ token, cart, onRefresh, onOrderPlaced }: CartPanelProps) {
+export function CartPanel({
+  token,
+  cart,
+  activeRequestBudget = null,
+  onRefresh,
+  onOrderPlaced,
+}: CartPanelProps) {
   const [preview, setPreview] = useState<OrderPreviewResponse | null>(null);
   const [highValueConfirmed, setHighValueConfirmed] = useState(false);
   const [budgetOverrunApproved, setBudgetOverrunApproved] = useState(false);
@@ -129,7 +136,7 @@ export function CartPanel({ token, cart, onRefresh, onOrderPlaced }: CartPanelPr
   };
 
   return (
-    <aside className="flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4">
+    <aside className="flex flex-col rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-base font-semibold text-neutral-900">Your Cart</h2>
         {items.length > 0 && (
@@ -153,30 +160,72 @@ export function CartPanel({ token, cart, onRefresh, onOrderPlaced }: CartPanelPr
           <p className="text-xs font-medium text-orange-600">
             Restaurant: {cart?.cart?.restaurant_id}
           </p>
+          {activeRequestBudget !== null &&
+            items.some((i) => i.unit_price > activeRequestBudget) && (
+              <div
+                role="alert"
+                className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-900"
+              >
+                Some existing cart items exceed your current search budget of ₹
+                {activeRequestBudget}:{" "}
+                {items
+                  .filter((i) => i.unit_price > activeRequestBudget)
+                  .map((i) => `${i.dish_name} (₹${i.unit_price})`)
+                  .join(", ")}
+                . Items were kept in your cart.
+              </div>
+            )}
           {items.map((item) => (
             <div
               key={item.id}
-              className="flex items-center justify-between rounded-lg border border-neutral-100 bg-neutral-50 p-2.5"
+              className="flex items-center justify-between rounded-xl border border-neutral-200/80 bg-neutral-50/80 p-3 transition hover:border-orange-200"
             >
               <div className="min-w-0 pr-2">
                 <p className="truncate text-sm font-medium text-neutral-900">{item.dish_name}</p>
-                <p className="text-xs text-neutral-600">₹{item.unit_price} each</p>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold tabular-nums text-orange-700">
+                    ₹{item.unit_price}
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${
+                      item.veg_type === "veg"
+                        ? "bg-emerald-50 text-emerald-700"
+                        : item.veg_type === "egg"
+                          ? "bg-amber-50 text-amber-700"
+                          : "bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {item.veg_type}
+                  </span>
+                  {item.jain_friendly && (
+                    <span className="rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-800">
+                      Jain
+                    </span>
+                  )}
+                  {item.allergens.length > 0 && (
+                    <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] text-red-700">
+                      {item.allergens.join(", ")}
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 rounded-lg border border-neutral-200 bg-white p-0.5 shadow-sm">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => handleQty(item.id, item.quantity - 1)}
-                  className="h-6 w-6 rounded border border-neutral-300 text-xs hover:bg-neutral-200"
+                  className="h-6 w-6 rounded text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
                 >
                   -
                 </button>
-                <span className="w-5 text-center text-xs font-medium">{item.quantity}</span>
+                <span className="w-5 text-center text-xs font-semibold tabular-nums">
+                  {item.quantity}
+                </span>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => handleQty(item.id, item.quantity + 1)}
-                  className="h-6 w-6 rounded border border-neutral-300 text-xs hover:bg-neutral-200"
+                  className="h-6 w-6 rounded text-xs font-semibold text-orange-600 hover:bg-orange-50"
                 >
                   +
                 </button>

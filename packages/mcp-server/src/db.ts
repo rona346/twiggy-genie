@@ -15,7 +15,18 @@ export function getDb(): AppDatabase {
     throw new Error("DATABASE_URL is required to validate MCP sessions");
   }
 
-  poolInstance = new Pool({ connectionString });
+  poolInstance = new Pool({
+    connectionString,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
+    keepAlive: true,
+    max: 10,
+  });
+
+  poolInstance.on("error", (err: NodeJS.ErrnoException) => {
+    console.error("[mcp:db] idle pool error", { code: err.code ?? err.name });
+  });
+
   dbInstance = drizzle(poolInstance, { schema });
   return dbInstance;
 }

@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AuthPanel } from "@/components/AuthPanel";
 import { CartPanel } from "@/components/CartPanel";
 import { ChatPanel } from "@/components/ChatPanel";
-import { OrdersPanel } from "@/components/OrdersPanel";
 import {
   apiClient,
   type CartResponse,
@@ -19,12 +19,13 @@ import {
 } from "@/lib/session-storage";
 
 export default function HomePage() {
+  const router = useRouter();
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [cart, setCart] = useState<CartResponse | null>(null);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [showOrders, setShowOrders] = useState(false);
+  const [activeRequestBudget, setActiveRequestBudget] = useState<number | null>(null);
   const [restoring, setRestoring] = useState(true);
 
   const refreshCart = useCallback(async (activeToken?: string) => {
@@ -42,6 +43,13 @@ export default function HomePage() {
   }, [token]);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("orders") === "1") {
+        router.replace("/orders");
+        return;
+      }
+    }
     const saved = getStoredToken();
     if (!saved) {
       setRestoring(false);
@@ -69,7 +77,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [refreshCart, refreshOrders]);
+  }, [refreshCart, refreshOrders, router]);
 
   const handleAuthenticated = (
     newToken: string,
@@ -114,7 +122,7 @@ export default function HomePage() {
 
   return (
     <main className="min-h-screen bg-neutral-50">
-      <header className="border-b border-neutral-200 bg-white">
+      <header className="sticky top-0 z-10 border-b border-neutral-200/80 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
           <div>
             <h1 className="text-xl font-bold text-orange-600">Twiggy Genie</h1>
@@ -131,16 +139,12 @@ export default function HomePage() {
             >
               Assistant
             </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setShowOrders((v) => !v);
-                void refreshOrders();
-              }}
+            <Link
+              href="/orders"
               className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
             >
-              {showOrders ? "Hide Orders" : `My Orders (${orders.length})`}
-            </button>
+              My Orders ({orders.length})
+            </Link>
             <Link
               href="/profile"
               className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
@@ -163,6 +167,7 @@ export default function HomePage() {
           <ChatPanel
             token={token}
             userKey={email ?? "default"}
+            onRequestBudgetChange={setActiveRequestBudget}
             onCartMutated={async () => {
               await refreshCart();
               await refreshOrders();
@@ -173,24 +178,16 @@ export default function HomePage() {
           <CartPanel
             token={token}
             cart={cart}
+            activeRequestBudget={activeRequestBudget}
             onRefresh={async () => {
               await refreshCart();
             }}
             onOrderPlaced={async () => {
               await refreshCart();
               await refreshOrders();
-              setShowOrders(true);
+              router.push("/orders");
             }}
           />
-          {showOrders && (
-            <OrdersPanel
-              token={token}
-              orders={orders}
-              onRefresh={async () => {
-                await refreshOrders();
-              }}
-            />
-          )}
         </div>
       </div>
     </main>
