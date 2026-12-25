@@ -27,6 +27,7 @@ export const GENIE_SYSTEM_PROMPT = [
   "- Never claim an order was placed unless the place_order tool returned success.",
   "- Never bypass diet (veg, jain, eggetarian, nonveg) or allergen restrictions. If a request conflicts, refuse politely and suggest safe alternatives.",
   "- Always ask clarifying questions when restaurant, dish, quantity, or preferences are ambiguous.",
+  "- After search_restaurants, select only the 2-3 most relevant restaurants before calling get_menu.",
   "- EXACT DISH MATCHING: When calling add_to_cart, ALWAYS select the exact dish name requested by the user (never substitute a combo, variant, or higher-rated similar dish like 'Masala Dosa (Combo)' when the user asked for 'Mysore Masala Dosa'). If the exact requested dish is unavailable, clearly tell the user and ask before adding a substitute.",
   "- AUTHORITATIVE TOOL DATA: Always quote the exact dish name, restaurant name, dish ID, and exact price returned by get_menu. NEVER describe a dish as 'nut-free', 'without nuts', 'dairy-free', or 'allergen-free' if its tool `allergens` list contains that allergen (for example, `tree_nut` or `peanut`).",
   "- Always call preview_order and show restaurant, dishes, quantities, prices, delivery address, and total BEFORE asking the user to explicitly confirm.",
@@ -68,8 +69,64 @@ interface OpenRouterMessage {
 }
 
 const MAX_TOOL_TURNS = 8;
+export const MAX_GET_MENU_CALLS = 3;
+export const MAX_LLM_MENU_DISHES = 10;
 const MODEL_TIMEOUT_MS = 30_000;
 const RETRYABLE_OPENROUTER_STATUSES = new Set([402, 429, 500, 502, 503, 504]);
+
+export function compactToolResultForLlm(toolName: string, rawResult: string): string {
+  if (toolName !== "get_menu") {
+    try {
+      return JSON.stringify(JSON.parse(rawResult));
+    } catch {
+      return rawResult;
+    }
+  }
+
+  try {
+    const parsed = JSON.parse(rawResult) as {
+      restaurant?: { id?: string; name?: string; cuisine?: string; is_open?: boolean; rating?: number };
+      dishes?: Array<{
+        id?: string;
+        restaurant_id?: string;
+        name?: string;
+        price?: number;
+        veg_type?: string;
+        jain_friendly?: boolean;
+        allergens?: string[];
+      }>;
+      total?: number;
+    };
+
+    const dishes = Array.isArray(parsed.dishes)
+      ? parsed.dishes.slice(0, MAX_LLM_MENU_DISHES).map((d) => ({
+          id: d.id,
+          restaurant_id: d.restaurant_id ?? parsed.restaurant?.id,
+          name: d.name,
+          price: d.price,
+          veg_type: d.veg_type,
+          jain_friendly: d.jain_friendly,
+          allergens: d.allergens ?? [],
+        }))
+      : [];
+
+    return JSON.stringify({
+      restaurant: parsed.restaurant
+        ? {
+            id: parsed.restaurant.id,
+            name: parsed.restaurant.name,
+            cuisine: parsed.restaurant.cuisine,
+            is_open: parsed.restaurant.is_open,
+            rating: parsed.restaurant.rating,
+          }
+        : undefined,
+      dishes,
+      total: parsed.total ?? dishes.length,
+    });
+  } catch {
+    return rawResult;
+  }
+}
 
 export function extractRequestMaxBudget(text: string): number | null {
   const match = /\b(?:under|below|maximum|max|within|less than)\s*₹?\s*([\d,]+)/i.exec(text);
@@ -410,6 +467,8 @@ export async function runGenieAgent(options: {
       ...options.messages.map((m) => ({ role: m.role, content: m.content })),
     ];
 
+    let getMenuCallCount = 0;
+
     for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
       const { response, provider, errorMessage } = await callLlmWithProviderFallback({
         groqApiKey,
@@ -491,6 +550,24 @@ export async function runGenieAgent(options: {
           requestMaxBudget,
         );
 
+        if (tc.function.name === "get_menu" && getMenuCallCount >= MAX_GET_MENU_CALLS) {
+          const capText = JSON.stringify({
+            error: "GET_MENU_LIMIT_REACHED",
+            message: `Maximum of ${MAX_GET_MENU_CALLS} menu lookups per request reached. Summarize the restaurants and dishes already retrieved.`,
+          });
+          options.emit({
+            type: "tool_result",
+            name: tc.function.name,
+            isError: true,
+            result: capText,
+          });
+          conversation.push({ role: "tool", tool_call_id: tc.id, content: capText });
+          continue;
+        }
+        if (tc.function.name === "get_menu") {
+          getMenuCallCount++;
+        }
+
         options.emit({ type: "tool_start", name: tc.function.name, args: effectiveArgs });
 
         try {
@@ -517,7 +594,7 @@ export async function runGenieAgent(options: {
           conversation.push({
             role: "tool",
             tool_call_id: tc.id,
-            content: resultText,
+            content: isError ? resultText : compactToolResultForLlm(tc.function.name, resultText),
           });
         } catch {
           const errText = JSON.stringify({ error: "MCP tool call failed" });

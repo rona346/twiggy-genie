@@ -45,6 +45,17 @@ export function resetRootEnvCacheForTests(): void {
   rootEnvLoaded = false;
 }
 
+export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
+const RETIRED_GROQ_MODELS = new Set(["llama-3.3-70b-versatile"]);
+
+export function resolveGroqModel(envValue?: string): string {
+  const trimmed = envValue?.trim();
+  if (!trimmed || RETIRED_GROQ_MODELS.has(trimmed)) {
+    return DEFAULT_GROQ_MODEL;
+  }
+  return trimmed;
+}
+
 export function getServerConfig() {
   if (!process.env.GROQ_API_KEY || !process.env.OPENROUTER_API_KEY) {
     loadRootEnvFallback();
@@ -55,7 +66,7 @@ export function getServerConfig() {
       process.env.API_BASE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000",
     mcpUrl: process.env.MCP_URL ?? process.env.NEXT_PUBLIC_MCP_URL ?? "http://localhost:4001/mcp",
     groqApiKey: process.env.GROQ_API_KEY ?? "",
-    groqModel: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
+    groqModel: resolveGroqModel(process.env.GROQ_MODEL),
     openRouterApiKey: process.env.OPENROUTER_API_KEY ?? "",
     openRouterModel: process.env.OPENROUTER_MODEL ?? "meta-llama/llama-3.3-70b-instruct:free",
     openRouterFallbackModel: process.env.OPENROUTER_FALLBACK_MODEL ?? "openai/gpt-4o-mini",

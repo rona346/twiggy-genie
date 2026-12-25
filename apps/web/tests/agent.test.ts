@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_GROQ_MODEL, resolveGroqModel } from "../src/lib/config";
 import {
   applyRequestBudgetToToolArgs,
   buildSystemPrompt,
   callLlmWithProviderFallback,
   callOpenRouterWithFallback,
   ChatRequestSchema,
+  compactToolResultForLlm,
   extractRequestMaxBudget,
   GENIE_SYSTEM_PROMPT,
+  MAX_GET_MENU_CALLS,
+  MAX_LLM_MENU_DISHES,
   mcpToolsToOpenRouterTools,
 } from "../src/lib/mcp-agent";
 
@@ -286,5 +290,48 @@ describe("Per-Request Budget Propagation", () => {
     expect(
       applyRequestBudgetToToolArgs("view_cart", {}, 300),
     ).toEqual({});
+  });
+});
+
+describe("Production Provider Recovery", () => {
+  it("uses openai/gpt-oss-120b as default Groq model and replaces retired model overrides", () => {
+    expect(DEFAULT_GROQ_MODEL).toBe("openai/gpt-oss-120b");
+    expect(resolveGroqModel(undefined)).toBe("openai/gpt-oss-120b");
+    expect(resolveGroqModel("llama-3.3-70b-versatile")).toBe("openai/gpt-oss-120b");
+    expect(resolveGroqModel("openai/gpt-oss-20b")).toBe("openai/gpt-oss-20b");
+  });
+
+  it("caps get_menu calls at 3 and compacts LLM context to 10 dishes preserving allergens", () => {
+    expect(MAX_GET_MENU_CALLS).toBe(3);
+    expect(MAX_LLM_MENU_DISHES).toBe(10);
+
+    const raw = JSON.stringify({
+      restaurant: { id: "R007", name: "Sweet Hub", cuisine: "Desserts", is_open: true, rating: 4.5 },
+      dishes: Array.from({ length: 15 }, (_, idx) => ({
+        id: `D0${150 + idx}`,
+        restaurant_id: "R007",
+        name: `Rasmalai ${idx}`,
+        price: 148,
+        veg_type: "veg",
+        jain_friendly: true,
+        allergens: ["dairy", "tree_nut"],
+        prep_minutes: 12,
+        rating: 4.0,
+      })),
+      total: 15,
+    });
+
+    const compact = JSON.parse(compactToolResultForLlm("get_menu", raw)) as {
+      dishes: Array<{ id: string; price: number; allergens: string[]; jain_friendly: boolean }>;
+      total: number;
+    };
+    expect(compact.dishes).toHaveLength(10);
+    expect(compact.dishes[0]).toMatchObject({
+      id: "D0150",
+      price: 148,
+      allergens: ["dairy", "tree_nut"],
+      jain_friendly: true,
+    });
+    expect(compact.total).toBe(15);
   });
 });
